@@ -2,9 +2,23 @@ import argparse
 import json
 import re
 import requests
+import unicodedata
+
+def normalize_string(s):
+    """Normalizes a string by converting to lowercase, removing diacritics, and non-alphanumeric characters."""
+    if not isinstance(s, str):
+        return ""
+    # Normalize to NFD (Canonical Decomposition) and remove combining characters
+    s = ''.join(c for c in unicodedata.normalize('NFD', s) if unicodedata.category(c) != 'Mn')
+    # Encode to ASCII and decode back to remove non-ASCII characters (like umlauts)
+    s = s.encode('ascii', 'ignore').decode('utf-8')
+    # Convert to lowercase and remove non-alphanumeric characters (keep spaces for now)
+    s = re.sub(r'[^a-z0-9\s]', '', s.lower())
+    return s
 
 def parse_citations(input_file, output_file):
     parsed_references = []
+    references_without_doi = []
 
     with open(input_file, 'r', encoding='utf-8') as f:
         for line in f:
@@ -14,9 +28,23 @@ def parse_citations(input_file, output_file):
 
             doi = extract_doi(full_reference)
             metadata = None
+            found_doi_and_validated = False
 
             if doi:
                 metadata = query_crossref_api(doi, full_reference)
+                if metadata:
+                    found_doi_and_validated = True
+
+            if not found_doi_and_validated:
+                print(f"Attempting full-text search for: {full_reference[:50]}...")
+                found_doi = search_doi_via_full_text(full_reference)
+                if found_doi:
+                    # If full-text search found a DOI, query its metadata to store it
+                    # No need for retries here, validation already done in search_doi_via_full_text
+                    metadata = query_crossref_api(found_doi, full_reference, retries=1)
+                    if metadata:
+                        doi = found_doi # Assign the found DOI
+                        found_doi_and_validated = True
 
             parsed_references.append({
                 'full_reference': full_reference,
@@ -24,8 +52,19 @@ def parse_citations(input_file, output_file):
                 'metadata': metadata
             })
 
+            if not found_doi_and_validated:
+                references_without_doi.append(full_reference)
+
     with open(output_file, 'w', encoding='utf-8') as f:
         json.dump(parsed_references, f, indent=4)
+
+    if references_without_doi:
+        print("\n--- References without a validated DOI after all attempts ---")
+        for ref in references_without_doi:
+            print(f"- {ref}")
+        print("------------------------------------------------------------")
+    else:
+        print("\nAll references successfully processed with a validated DOI.")
 
 def extract_doi(reference_string):
     # Regex to find common DOI patterns
@@ -72,6 +111,41 @@ def query_crossref_api(doi, full_reference, retries=3):
     print(f"Failed to retrieve valid metadata for DOI: {doi} after {retries} attempts.")
     return None
 
+def search_doi_via_full_text(full_reference, retries=1):
+    search_url = "https://api.crossref.org/v1/works"
+    params = {"query.bibliographic": full_reference, "rows": 1}
+
+    for i in range(retries):
+        try:
+            print(f"Attempting full-text search for reference: '{full_reference[:50]}...' (Attempt {i+1}/{retries})")
+            response = requests.get(search_url, params=params, timeout=10)
+            response.raise_for_status()
+            data = response.json()
+
+            if data and data.get('status') == 'ok' and 'message' in data and 'items' in data['message'] and data['message']['items']:
+                item = data['message']['items'][0] # Take the first result
+                found_doi = item.get('DOI')
+                if found_doi:
+                    print(f"Found potential DOI via full-text search: {found_doi}")
+                    # Validate this found DOI against the original reference
+                    if validate_metadata(item, full_reference):
+                        print(f"Validated DOI from full-text search: {found_doi}")
+                        return found_doi
+                    else:
+                        print(f"Validation failed for DOI {found_doi} from full-text search.")
+                else:
+                    print("No DOI found in full-text search result.")
+            else:
+                print("Full-text search returned no relevant items.")
+
+        except requests.exceptions.RequestException as e:
+            print(f"Full-text search request failed: {e}")
+        except Exception as e:
+            print(f"An unexpected error occurred during full-text search: {e}")
+
+    print(f"Full-text search failed to find a valid DOI for reference: '{full_reference[:50]}...' ")
+    return None
+
 def validate_metadata(metadata, full_reference):
     # Check year
     published_year = None
@@ -100,12 +174,13 @@ def validate_metadata(metadata, full_reference):
     if 'author' in metadata and metadata['author']:
         first_author_surname = metadata['author'][0].get('family')
         if first_author_surname:
-            # Simple check: is the surname present in the full reference string?
-            # This can be improved with more sophisticated parsing of the reference string
-            if re.search(re.escape(first_author_surname), full_reference, re.IGNORECASE):
+            normalized_api_surname = normalize_string(first_author_surname)
+            normalized_full_reference = normalize_string(full_reference)
+
+            if normalized_api_surname and normalized_api_surname in normalized_full_reference:
                 author_match = True
             else:
-                print(f"Author mismatch: API author surname '{first_author_surname}' not found in reference.")
+                print(f"Author mismatch: Normalized API author surname '{normalized_api_surname}' not found in normalized reference.")
         else:
             print("First author surname not found in API metadata.")
     else:

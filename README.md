@@ -64,3 +64,12 @@ uv run python parse_citations.py all_extracted_references.txt parsed_citations_w
 ```
 
 This will read references from `all_extracted_references.txt`, fetch metadata, and save the structured data to `parsed_citations_with_metadata.json`.
+
+## Todo: 
+
+- [ ] Some DOIs are not parsed or confirmed properly. Investigate examples and refine logic. 
+    - Example: 10.1289/ehp.1510037 resolves to https://ehp.niehs.nih.gov/doi/10.1289/ehp.1510037
+    - But `Allen, J., Macnaughton, P., Satish, U., et al. (2015). Associations of cognitive function scores with carbon dioxide, ventilation, and volatile organic compound exposures in office workers: A controlled exposure study of green and conventional office environments. Environmental Health Perspectives. 124. https://doi.org/10.1289/ehp.1510037`
+
+    is listed as unvalidated.
+    
