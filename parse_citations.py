@@ -4,6 +4,7 @@ import os
 import re
 import requests
 import unicodedata
+from urllib.parse import urlparse
 
 # ---------------------------
 # String helpers
@@ -218,6 +219,136 @@ def merge_fields(primary, fallback):
     return out
 
 
+# ---------------------------
+# Categorization helpers
+# ---------------------------
+
+def _domain_from_url(url: str) -> str | None:
+    if not url:
+        return None
+    try:
+        return urlparse(url).netloc.lower()
+    except Exception:
+        return None
+
+
+def _looks_like_publisher(name: str) -> bool:
+    if not name:
+        return False
+    n = name.lower()
+    publisher_keywords = [
+        'press', 'university press', 'oxford university press', 'cambridge university press',
+        'elsevier', 'springer', 'wiley', 'routledge', 'sage', 'mit press', 'harvard university press',
+        'palgrave', 'taylor & francis', 'crc press'
+    ]
+    return any(k in n for k in publisher_keywords)
+
+
+def classify_category(full_reference: str, fields: dict, metadata: dict | None = None) -> str:
+    """Classify a reference into a broad category.
+
+    Categories (best-effort):
+    - journal_article, conference_paper, book, book_chapter, thesis, report,
+      preprint, dataset, website, blog, legal_case, news_article, standard, other
+    """
+    fr_l = (full_reference or "").lower()
+    url = fields.get('url')
+    domain = _domain_from_url(url)
+    journal = (fields.get('journal') or "").lower() if fields.get('journal') else None
+    publisher = (fields.get('publisher') or "").lower() if fields.get('publisher') else None
+    doi = fields.get('doi') or fields.get('extracted_doi')
+
+    # 1) Trust Crossref 'type' when present
+    cr_type = (metadata or {}).get('type') if metadata else None
+    if cr_type:
+        mapping = {
+            'journal-article': 'journal_article',
+            'journal': 'journal_article',
+            'proceedings-article': 'conference_paper',
+            'proceedings': 'conference_paper',
+            'book': 'book',
+            'monograph': 'book',
+            'book-chapter': 'book_chapter',
+            'book-section': 'book_chapter',
+            'reference-book': 'book',
+            'report': 'report',
+            'posted-content': 'preprint',
+            'dataset': 'dataset',
+            'dissertation': 'thesis',
+            'thesis': 'thesis',
+            'standard': 'standard',
+            'reference-entry': 'reference_entry',
+        }
+        if cr_type in mapping:
+            return mapping[cr_type]
+
+    # 2) Legal cases: check early so weak 'journal' doesn't override
+    # Strong case name pattern: Party v. Party
+    if re.search(r"\b[A-Z][\w'’\-]+\s+v\.?\s+[A-Z][\w'’\-]+\b", full_reference):
+        return 'legal_case'
+    # Reporter citation patterns (e.g., 549 U.S. 497, 410 F.3d 123, 42 S. Ct. 13)
+    if re.search(r"\b\d+\s+(U\.S\.|S\.\s?Ct\.|L\.\s?Ed\.?\s?\d*|F\.\s?\d?d|F\.\s?Supp\.?\s?\d*)\s+\d+\b", full_reference):
+        return 'legal_case'
+    # Known legal domains
+    if domain and any(d in domain for d in ['oyez.org','supremecourt.gov','law.cornell.edu','casetext.com','scholar.google.com']):
+        return 'legal_case'
+
+    # 3) Preprint/dataset early
+    if url and ("arxiv.org" in url.lower() or re.search(r"\b(preprint)\b", fr_l)):
+        return 'preprint'
+    if url and any(d in url.lower() for d in ["zenodo.org", "figshare.com", "datadryad.org", "dx.doi.org/10.5061", "doi.org/10.5281/zenodo"]):
+        return 'dataset'
+
+    # Thesis/dissertation
+    if re.search(r"\b(thesis|dissertation)\b", fr_l):
+        return 'thesis'
+
+    # Book chapter cues: patterns with "In ... (Eds.)" or explicit 'chapter'
+    if re.search(r"\b(in)\s+[^\.]+\b(ed\.?s?\.|editors?|eds\.?)+\b", fr_l) or re.search(r"\bchapter\b", fr_l):
+        return 'book_chapter'
+
+    # Book cues: publisher-like tokens and no strong journal signals
+    journal_looks_like_publisher = bool(journal and _looks_like_publisher(journal))
+    if (journal_looks_like_publisher or _looks_like_publisher(fr_l) or publisher) and not (fields.get('volume') or fields.get('issue') or fields.get('pages') or doi):
+        return 'book'
+
+    # Reports and white papers
+    if re.search(r"\b(technical report|working paper|white paper|report)\b", fr_l):
+        return 'report'
+
+    # News articles
+    if domain and any(nd in domain for nd in [
+        'nytimes.com','washingtonpost.com','theguardian.com','bbc.co.uk','bbc.com','cnn.com','reuters.com','apnews.com','bloomberg.com'
+    ]):
+        return 'news_article'
+
+    # Website/blog distinction (prefer over weak journal if no strong journal cues)
+    has_strong_journal_cue = bool(doi) or bool(fields.get('volume') or fields.get('issue') or fields.get('pages'))
+    if url and not has_strong_journal_cue:
+        if domain and ("blog" in domain or any(b in domain for b in [
+            'medium.com','substack.com','wordpress.com','blogspot.','dev.to'
+        ]) or "/blog" in url.lower()):
+            return 'blog'
+        # Government/NGO sites (optional granularity)
+        if domain and (domain.endswith('.gov') or domain.endswith('.gov.uk') or any(g in domain for g in ['who.int','un.org','epa.gov','europa.eu'])):
+            return 'website'
+        return 'website'
+
+    # 4) Conference-like containers
+    if journal and re.search(r"\b(proc(?:eedings)?|conference|symposium|workshop)\b", journal):
+        return 'conference_paper'
+
+    # 5) Journal article if strong cues and container not a publisher
+    if journal and not journal_looks_like_publisher and (has_strong_journal_cue or len(journal) > 3):
+        return 'journal_article'
+
+    # Conference cues in free text
+    if re.search(r"\b(proc(?:eedings)?|conference|symposium|workshop)\b", fr_l):
+        return 'conference_paper'
+
+    return 'other'
+
+
 def derive_missing_json_path(output_file):
     base, ext = os.path.splitext(output_file)
     if ext:
@@ -242,10 +373,15 @@ def parse_citations(input_file, output_file, parse_only=False, emit_missing_json
             metadata = None
 
             if parse_only:
+                # Add category based on heuristic fields only
+                temp_fields = dict(heuristic)
+                temp_fields['full_reference'] = full_reference
+                category = classify_category(full_reference, temp_fields, None)
                 record = {
                     'full_reference': full_reference,
                     'source': 'heuristic',
                     **heuristic,
+                    'category': category,
                     'metadata': None,
                 }
                 parsed_references.append(record)
@@ -281,10 +417,13 @@ def parse_citations(input_file, output_file, parse_only=False, emit_missing_json
             if metadata and metadata.get('URL'):
                 combined['url'] = metadata.get('URL')
 
+            # Compute category on the merged fields (prefer Crossref when available)
+            category = classify_category(full_reference, combined, metadata)
             record = {
                 'full_reference': full_reference,
                 'source': 'crossref' if metadata else 'heuristic',
                 **combined,
+                'category': category,
                 'extracted_doi': doi,
                 'metadata': metadata,
             }
