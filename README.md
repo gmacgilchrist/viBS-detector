@@ -19,7 +19,7 @@ This repository contains scripts for extracting and parsing references from scie
 
 ### Extracting References
 
-The `extract_references.py` script can be used to extract the "References" section from a text file. It takes two command-line arguments: the input file path and the output file path.
+The `extract_references.py` script extracts one or more "References" sections from a plain-text document and outputs one reference per line. It uses heuristics to reflow lines that are split across multiple lines in the source.
 
 **Usage:**
 
@@ -27,25 +27,19 @@ The `extract_references.py` script can be used to extract the "References" secti
 uv run python extract_references.py <input_file_path> <output_file_path>
 ```
 
+**Behavior and options:**
+
+- Detects headings exactly matching `References` (case-sensitive) on their own line and captures content until the next blank-block or next `References` heading.
+- Reflows split references: joins continuation lines (e.g., venue names, lowercase starts, URLs/DOIs) into the preceding reference.
+- Emits one reference per line in `<output_file_path>`; there are no CLI flags for this step (heuristics are applied by default).
+
 **Example:**
 
 ```bash
 uv run python extract_references.py my_document_converted.txt all_extracted_references.txt
 ```
 
-This will extract the references from `my_document_converted.txt` and save them to `all_extracted_references.txt`.
-
-### Parsing Individual References
-
-The `parse_individual_references.py` script can be used to parse individual references from a text file containing one reference per line.
-
-**Example:**
-
-```bash
-uv run python parse_individual_references.py all_extracted_references.txt my_parsed_references.json
-```
-
-This will parse each reference in `all_extracted_references.txt` and save the structured data to `my_parsed_references.json`.
+This reads `my_document_converted.txt` and writes reflowed, one-per-line references to `all_extracted_references.txt`.
 
 ### Parsing Citations (default: parse-only)
 
@@ -75,6 +69,12 @@ uv run python parse_citations.py <input_references_file> <output_json_file> --em
 
 The missing-core JSON path is derived by appending `_missing_core.json` to the base of the output filename.
 
+**Options summary:**
+
+- `--with-crossref` (alias `--crossref`): enable Crossref DOI validation and metadata lookup.
+- `--emit-missing-json`: save a second JSON containing only records missing authors or year.
+- Default (no flags): parse-only mode with no network requests.
+
 #### Output fields
 
 Each parsed entry contains the following normalized fields when available:
@@ -94,7 +94,7 @@ Each parsed entry contains the following normalized fields when available:
 - `extracted_doi`: DOI parsed directly from the reference text
 - `metadata`: raw Crossref message object when lookups are enabled, otherwise `null`
 
-In addition to the JSON file, a companion text file is written listing any references missing core bibliographic fields (no authors or no year). Its path is derived from the JSON path by appending `_missing_core.txt` before the extension. For example, `parsed.json` produces `parsed_missing_core.txt`.
+If `--emit-missing-json` is provided, an additional JSON is written with entries missing core fields (no authors or no year).
 
 ## Todo: 
 
