@@ -30,6 +30,28 @@ URL_PATTERN = re.compile(r"https?://\S+", re.IGNORECASE)
 YEAR_PATTERN = re.compile(r"\b(19|20)\d{2}\b")
 
 
+def _normalize_title_for_key(title: str | None) -> str | None:
+    if not title or not isinstance(title, str):
+        return None
+    # Ignore capitalization and spacing differences
+    t = re.sub(r"\s+", " ", title).strip().lower()
+    return t or None
+
+
+def _lead_author_key(authors: list[str] | None) -> str | None:
+    if not authors or not isinstance(authors, list) or not authors:
+        return None
+    a0 = (authors[0] or "").strip()
+    if not a0:
+        return None
+    if "," in a0:
+        surname = a0.split(",", 1)[0].strip()
+    else:
+        surname = a0.strip()
+    k = re.sub(r"\s+", " ", surname).strip().lower()
+    return k or None
+
+
 def split_authors(authors_str):
     """Split an author string into canonicalized authors.
 
@@ -574,10 +596,47 @@ def derive_missing_json_path(output_file):
     return f"{output_file}.missing_core.json"
 
 
-def parse_citations(input_file, output_file, parse_only=False, emit_missing_json=False):
+def derive_duplicates_json_path(output_file):
+    base, ext = os.path.splitext(output_file)
+    if ext:
+        return f"{base}_duplicates.json"
+    return f"{output_file}.duplicates.json"
+
+
+def parse_citations(input_file, output_file, parse_only=False, emit_missing_json=False, dedupe=True, emit_duplicates_json=False):
     parsed_references = []
+    dedupe_map = {}  # key -> index of kept record
+    duplicates_groups = {}  # key -> {'key': key, 'kept': rec, 'duplicates': [rec,...]}
     references_without_doi = []
     missing_core_records = []  # records missing authors or year
+
+    def handle_record(rec: dict):
+        # Compute de-dup key based on lead author surname and title
+        key = None
+        if dedupe:
+            la = _lead_author_key(rec.get('authors'))
+            tt = _normalize_title_for_key(rec.get('title'))
+            if la and tt:
+                key = f"{la}|{tt}"
+
+        if dedupe and key:
+            if key in dedupe_map:
+                # Add to duplicates group
+                if key not in duplicates_groups:
+                    kept = parsed_references[dedupe_map[key]]
+                    duplicates_groups[key] = {
+                        'key': key,
+                        'kept': kept,
+                        'duplicates': [],
+                    }
+                duplicates_groups[key]['duplicates'].append(rec)
+                return  # Do not append duplicate to main list
+            else:
+                dedupe_map[key] = len(parsed_references)
+
+        parsed_references.append(rec)
+        if not rec.get('authors') or not rec.get('year'):
+            missing_core_records.append(rec)
 
     with open(input_file, 'r', encoding='utf-8') as f:
         for line in f:
@@ -602,9 +661,7 @@ def parse_citations(input_file, output_file, parse_only=False, emit_missing_json
                     'category': category,
                     'metadata': None,
                 }
-                parsed_references.append(record)
-                if not record.get('authors') or not record.get('year'):
-                    missing_core_records.append(record)
+                handle_record(record)
                 continue
 
             found_doi_and_validated = False
@@ -646,12 +703,10 @@ def parse_citations(input_file, output_file, parse_only=False, emit_missing_json
                 'metadata': metadata,
             }
 
-            parsed_references.append(record)
+            handle_record(record)
 
             if not found_doi_and_validated:
                 references_without_doi.append(full_reference)
-            if not record.get('authors') or not record.get('year'):
-                missing_core_records.append(record)
 
     with open(output_file, 'w', encoding='utf-8') as f:
         json.dump(parsed_references, f, indent=4)
@@ -665,6 +720,16 @@ def parse_citations(input_file, output_file, parse_only=False, emit_missing_json
         missing_json_path = derive_missing_json_path(output_file)
         with open(missing_json_path, 'w', encoding='utf-8') as mf:
             json.dump(missing_core_records, mf, indent=4, ensure_ascii=False)
+
+    # Optionally write duplicates JSON
+    if emit_duplicates_json and duplicates_groups:
+        duplicates_json_path = derive_duplicates_json_path(output_file)
+        # Convert dict to list for stability
+        dup_list = []
+        for k, grp in duplicates_groups.items():
+            dup_list.append(grp)
+        with open(duplicates_json_path, 'w', encoding='utf-8') as df:
+            json.dump(dup_list, df, indent=4, ensure_ascii=False)
 
     if not parse_only:
         if references_without_doi:
@@ -805,6 +870,10 @@ if __name__ == "__main__":
                         help='Enable Crossref lookups and validation (default is parse-only, no network).')
     parser.add_argument('--emit-missing-json', dest='emit_missing_json', action='store_true',
                         help='Also save a JSON file containing records missing authors or year.')
+    parser.add_argument('--no-dedupe', dest='no_dedupe', action='store_true',
+                        help='Disable duplicate reference removal based on lead author surname + title.')
+    parser.add_argument('--emit-duplicates-json', dest='emit_duplicates_json', action='store_true',
+                        help='Also save a JSON file listing groups of duplicate references that were removed.')
     args = parser.parse_args()
 
     parse_citations(
@@ -812,4 +881,6 @@ if __name__ == "__main__":
         args.output_file,
         parse_only=(not args.with_crossref),
         emit_missing_json=args.emit_missing_json,
+        dedupe=(not args.no_dedupe),
+        emit_duplicates_json=args.emit_duplicates_json,
     )
