@@ -190,7 +190,7 @@ def main():
 
     # Build sorted output
     out = []
-    for k in sorted(work_counts.keys(), key=lambda s: (canonical_label.get(k, k)).lower()):
+    for k in sorted(work_counts.keys(), key=lambda s: (canonical_label.get(s, s)).lower()):
         variants = sorted(author_map.get(k, []), key=lambda s: s.lower())
         label = canonical_label.get(k, k)
         out.append({
