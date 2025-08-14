@@ -49,23 +49,11 @@
     ]
   },
   {
-    "author": "Allen, M.",
-    "works_count": 1,
-    "variants": [
-      "Allen, M."
-    ]
-  },
-  {
-    "author": "Allen, M. J.",
-    "works_count": 1,
-    "variants": [
-      "Allen, M. J."
-    ]
-  },
-  {
     "author": "Allen, M. R.",
-    "works_count": 1,
+    "works_count": 3,
     "variants": [
+      "Allen, M.",
+      "Allen, M. J.",
       "Allen, M. R."
     ]
   },
@@ -113,7 +101,7 @@
   },
   {
     "author": "AR6: Intergovernmental Panel on Climate Change Sixth Assessment Report",
-    "works_count": 4,
+    "works_count": 1,
     "variants": [
       "AR6: Intergovernmental Panel on Climate Change Sixth Assessment Report"
     ]
@@ -183,7 +171,7 @@
   },
   {
     "author": "Bala, G.",
-    "works_count": 2,
+    "works_count": 1,
     "variants": [
       "Bala, G."
     ]
@@ -351,7 +339,7 @@
   },
   {
     "author": "Bopp, L.",
-    "works_count": 2,
+    "works_count": 1,
     "variants": [
       "Bopp, L."
     ]
@@ -400,7 +388,7 @@
   },
   {
     "author": "Brovkin, V.",
-    "works_count": 2,
+    "works_count": 1,
     "variants": [
       "Brovkin, V."
     ]
@@ -434,16 +422,10 @@
     ]
   },
   {
-    "author": "Burgess, M.",
-    "works_count": 1,
-    "variants": [
-      "Burgess, M."
-    ]
-  },
-  {
     "author": "Burgess, M. G.",
-    "works_count": 1,
+    "works_count": 2,
     "variants": [
+      "Burgess, M.",
       "Burgess, M. G."
     ]
   },
@@ -645,7 +627,7 @@
   },
   {
     "author": "Ciais, P.",
-    "works_count": 2,
+    "works_count": 1,
     "variants": [
       "Ciais, P."
     ]
@@ -827,7 +809,7 @@
   },
   {
     "author": "Dayaratna, K.",
-    "works_count": 5,
+    "works_count": 3,
     "variants": [
       "Dayaratna, K."
     ]
@@ -1127,16 +1109,10 @@
     ]
   },
   {
-    "author": "Forster, P.",
-    "works_count": 1,
-    "variants": [
-      "Forster, P."
-    ]
-  },
-  {
     "author": "Forster, P. M.",
-    "works_count": 2,
+    "works_count": 3,
     "variants": [
+      "Forster, P.",
       "Forster, P. M."
     ]
   },
@@ -1400,16 +1376,10 @@
     ]
   },
   {
-    "author": "Hegerl, G.",
-    "works_count": 1,
-    "variants": [
-      "Hegerl, G."
-    ]
-  },
-  {
     "author": "Hegerl, G. C.",
-    "works_count": 1,
+    "works_count": 2,
     "variants": [
+      "Hegerl, G.",
       "Hegerl, G. C."
     ]
   },
@@ -1666,16 +1636,10 @@
     ]
   },
   {
-    "author": "Klotzbach, P.",
-    "works_count": 1,
-    "variants": [
-      "Klotzbach, P."
-    ]
-  },
-  {
     "author": "Klotzbach, P. J.",
-    "works_count": 1,
+    "works_count": 2,
     "variants": [
+      "Klotzbach, P.",
       "Klotzbach, P. J."
     ]
   },
@@ -1834,16 +1798,10 @@
     ]
   },
   {
-    "author": "Lee, J.",
-    "works_count": 1,
-    "variants": [
-      "Lee, J."
-    ]
-  },
-  {
     "author": "Lee, J. N.",
-    "works_count": 1,
+    "works_count": 2,
     "variants": [
+      "Lee, J.",
       "Lee, J. N."
     ]
   },
@@ -1953,16 +1911,10 @@
     ]
   },
   {
-    "author": "Loeb, N.",
-    "works_count": 1,
-    "variants": [
-      "Loeb, N."
-    ]
-  },
-  {
     "author": "Loeb, N. G.",
-    "works_count": 1,
+    "works_count": 2,
     "variants": [
+      "Loeb, N.",
       "Loeb, N. G."
     ]
   },
@@ -2101,14 +2053,14 @@
   },
   {
     "author": "McKinnon, K.",
-    "works_count": 2,
+    "works_count": 1,
     "variants": [
       "McKinnon, K."
     ]
   },
   {
     "author": "McKitrick, R.",
-    "works_count": 17,
+    "works_count": 16,
     "variants": [
       "McKitrick, R.",
       "McKitrick, R. R."
@@ -2367,16 +2319,10 @@
     ]
   },
   {
-    "author": "Nordhaus, W.",
-    "works_count": 4,
-    "variants": [
-      "Nordhaus, W."
-    ]
-  },
-  {
     "author": "Nordhaus, W. D.",
-    "works_count": 1,
+    "works_count": 5,
     "variants": [
+      "Nordhaus, W.",
       "Nordhaus, W. D."
     ]
   },
@@ -2423,16 +2369,10 @@
     ]
   },
   {
-    "author": "O'Neill, B.",
-    "works_count": 1,
-    "variants": [
-      "O'Neill, B."
-    ]
-  },
-  {
     "author": "O'Neill, B. C.",
-    "works_count": 1,
+    "works_count": 2,
     "variants": [
+      "O'Neill, B.",
       "O'Neill, B. C."
     ]
   },
@@ -2605,16 +2545,10 @@
     ]
   },
   {
-    "author": "Piao, S.",
-    "works_count": 4,
-    "variants": [
-      "Piao, S."
-    ]
-  },
-  {
     "author": "Piao, S. L.",
-    "works_count": 1,
+    "works_count": 5,
     "variants": [
+      "Piao, S.",
       "Piao, S. L."
     ]
   },
@@ -2815,16 +2749,10 @@
     ]
   },
   {
-    "author": "Roe, G.",
-    "works_count": 1,
-    "variants": [
-      "Roe, G."
-    ]
-  },
-  {
     "author": "Roe, G. H.",
-    "works_count": 1,
+    "works_count": 2,
     "variants": [
+      "Roe, G.",
       "Roe, G. H."
     ]
   },
@@ -2837,14 +2765,14 @@
   },
   {
     "author": "Ross McKitrick, D. K.",
-    "works_count": 2,
+    "works_count": 1,
     "variants": [
       "Ross McKitrick, D. K."
     ]
   },
   {
     "author": "Ross McKitrick, P. J. M.",
-    "works_count": 2,
+    "works_count": 1,
     "variants": [
       "Ross McKitrick, P. J. M."
     ]
@@ -2872,7 +2800,7 @@
   },
   {
     "author": "Sabine, C.",
-    "works_count": 2,
+    "works_count": 1,
     "variants": [
       "Sabine, C."
     ]
@@ -3013,7 +2941,7 @@
   },
   {
     "author": "Seneviratne, S.",
-    "works_count": 2,
+    "works_count": 1,
     "variants": [
       "Seneviratne, S."
     ]
@@ -3104,7 +3032,7 @@
   },
   {
     "author": "Simpson, I.",
-    "works_count": 2,
+    "works_count": 1,
     "variants": [
       "Simpson, I."
     ]
@@ -3166,16 +3094,10 @@
     ]
   },
   {
-    "author": "Spencer, R.",
-    "works_count": 1,
-    "variants": [
-      "Spencer, R."
-    ]
-  },
-  {
     "author": "Spencer, R. W.",
-    "works_count": 1,
+    "works_count": 2,
     "variants": [
+      "Spencer, R.",
       "Spencer, R. W."
     ]
   },
@@ -3467,16 +3389,10 @@
     ]
   },
   {
-    "author": "Wang, Y.",
-    "works_count": 3,
-    "variants": [
-      "Wang, Y."
-    ]
-  },
-  {
     "author": "Wang, Y. P.",
-    "works_count": 1,
+    "works_count": 4,
     "variants": [
+      "Wang, Y.",
       "Wang, Y. P."
     ]
   },

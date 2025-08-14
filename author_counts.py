@@ -153,6 +153,22 @@ def normalize_author(name: str) -> tuple[str, str] | tuple[None, None]:
     return (person, name) if person else (None, None)
 
 
+def person_merge_key(person_key: str) -> str | None:
+    """Collapse a person canonical key to a coarse key (surname + first initial).
+
+    Example: 'Tol, R. S. J.' and 'Tol, R.' -> 'tol|r'
+    """
+    if not person_key or ',' not in person_key:
+        return None
+    last, rest = person_key.split(',', 1)
+    last_norm = strip_diacritics(last).strip().lower()
+    m = re.search(r'[A-Za-z]', rest)
+    if not m:
+        return None
+    first_initial = m.group(0).lower()
+    return f"{last_norm}|{first_initial}"
+
+
 def main():
     parser = argparse.ArgumentParser(description='Aggregate author counts from parsed citations JSON.')
     parser.add_argument('input', help='Path to parsed citations JSON (array of records)')
@@ -162,40 +178,57 @@ def main():
     inp = Path(args.input)
     data = json.loads(Path(inp).read_text(encoding='utf-8'))
 
-    author_map: dict[str, set] = defaultdict(set)  # key -> set of variants
-    work_counts: dict[str, int] = defaultdict(int)  # key -> works count
-    canonical_label: dict[str, str] = {}  # key -> display label (for persons, canonical; for orgs, best variant)
+    # Group by person merge key (surname+first initial) or org key
+    variants_by_group: dict[str, set] = defaultdict(set)
+    labels_by_group: dict[str, str] = {}
+    works_by_group: dict[str, set] = defaultdict(set)
+    # Track best person label per group (most detailed form)
+    best_person_label_len: dict[str, int] = {}
 
     for rec in data:
         authors = rec.get('authors') or []
         if not isinstance(authors, list):
             continue
-        seen_in_work = set()
+        work_id = rec.get('full_reference') or json.dumps(rec, sort_keys=True)
+        seen_in_work: set[str] = set()
         for a in authors:
             key, variant = normalize_author(a)
             if not key:
                 continue
-            author_map[key].add(variant)
-            # For persons, the canonical label is their canonical person form (key already); for orgs, choose a stable variant
-            if key not in canonical_label:
-                # Heuristic: for org keys (lowercase strings), choose lexicographically smallest variant case-insensitive
-                # For persons, if variant looks like 'Last, F.' keep the canonical (key title-cased already by person canon)
-                if looks_like_org(variant):
-                    canonical_label[key] = sorted({variant}, key=lambda s: s.lower())[0]
+            if looks_like_org(variant):
+                group_id = f"org:{key}"
+                # Label for orgs: choose a stable variant (lexicographically smallest case-insensitive)
+                if group_id not in labels_by_group:
+                    labels_by_group[group_id] = variant
                 else:
-                    canonical_label[key] = key
-            seen_in_work.add(key)
-        for k in seen_in_work:
-            work_counts[k] += 1
+                    current = labels_by_group[group_id]
+                    if variant.lower() < current.lower():
+                        labels_by_group[group_id] = variant
+            else:
+                # Person
+                merge = person_merge_key(key)
+                if not merge:
+                    # Fallback to key directly
+                    merge = key.lower()
+                group_id = f"person:{merge}"
+                # Prefer most detailed person label (longest canonical key)
+                cand_len = len(key)
+                if group_id not in best_person_label_len or cand_len > best_person_label_len[group_id]:
+                    best_person_label_len[group_id] = cand_len
+                    labels_by_group[group_id] = key
+            variants_by_group[group_id].add(variant)
+            seen_in_work.add(group_id)
+        for gid in seen_in_work:
+            works_by_group[gid].add(work_id)
 
     # Build sorted output
     out = []
-    for k in sorted(work_counts.keys(), key=lambda s: (canonical_label.get(s, s)).lower()):
-        variants = sorted(author_map.get(k, []), key=lambda s: s.lower())
-        label = canonical_label.get(k, k)
+    for gid in sorted(labels_by_group.keys(), key=lambda s: labels_by_group.get(s, s).lower()):
+        variants = sorted(variants_by_group.get(gid, []), key=lambda s: s.lower())
+        label = labels_by_group.get(gid, gid)
         out.append({
             'author': label,
-            'works_count': work_counts[k],
+            'works_count': len(works_by_group.get(gid, set())),
             'variants': variants,
         })
 
