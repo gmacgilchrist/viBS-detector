@@ -88,8 +88,22 @@ def split_authors(authors_str):
         parts = [p for p in re.split(r"\s+", g.strip()) if p]
         ini = []
         for p in parts:
-            sub = p.split('-')
-            ini.append("-".join([f"{q[0].upper()}." for q in sub if q]))
+            hy = p.split('-')
+            hy_out = []
+            for hg in hy:
+                hg = hg.strip()
+                if not hg:
+                    continue
+                if '.' in hg:
+                    letters = [ch for ch in hg if ch.isalpha()]
+                    if letters:
+                        hy_out.append(' '.join([f"{ch.upper()}." for ch in letters]))
+                    else:
+                        # fallback to first char if no letters found
+                        hy_out.append(hg[0].upper() + '.')
+                else:
+                    hy_out.append(hg[0].upper() + '.')
+            ini.append('-'.join(hy_out))
         return " ".join(ini)
 
     # Regex building blocks
@@ -98,8 +112,8 @@ def split_authors(authors_str):
     PARTICLE = r"(?:de|del|de la|van|von|der|den|da|dos|di|la|le|du|st\.?|san|santa)"
     LAST_MULTI = rf"(?:{NAME_TOKEN}|{PARTICLE})(?:\s+(?:{NAME_TOKEN}|{PARTICLE}))*"
     LAST_MULTI_SFX = rf"{LAST_MULTI}(?:\s+{SUFFIX})?"
-    GIVEN_WORD = r"(?:[A-Z][a-z']+(?:-[A-Z][a-z']+)*|[A-Z]\.?)"
-    GIVEN_MULTI = rf"{GIVEN_WORD}(?:\s+{GIVEN_WORD})*"
+    GIVEN_CHUNK = r"(?:[A-Z][a-z']+(?:-[A-Z][a-z']+)*|(?:[A-Z]\.)){1,}"
+    GIVEN_MULTI = rf"{GIVEN_CHUNK}(?:\s+{GIVEN_CHUNK})*"
     GIVEN_INITIALS = r"(?:[A-Z]\.)+(?:\s*[A-Z]\.)*"
 
     re_first_last_given = re.compile(rf"^(?P<last>{LAST_MULTI_SFX})\s*,\s*(?P<given>{GIVEN_MULTI})")
@@ -187,6 +201,8 @@ def split_authors(authors_str):
     p_last_initials = re.compile(rf"^(?P<last>{LAST_MULTI_SFX})\s+(?P<given>{GIVEN_INITIALS})")
     p_given_last_sfx = re.compile(rf"^(?P<given>{GIVEN_MULTI})\s+(?P<base_last>{LAST_MULTI})\s+(?P<sfx>{SUFFIX})\b")
     p_given_last = re.compile(rf"^(?P<given>{GIVEN_MULTI})\s+(?P<last>{LAST_MULTI_SFX})")
+    # Compact initials first (e.g., R.S.J. Tol)
+    p_compact_initials_last = re.compile(rf"^(?P<given_ini>(?:[A-Z]\.){{1,}})\s+(?P<last>{LAST_MULTI_SFX})")
 
     while True:
         if not remainder.strip():
@@ -200,6 +216,7 @@ def split_authors(authors_str):
         for kind, pat in (
             ('last_given', p_last_given),
             ('given_last_sfx', p_given_last_sfx),
+            ('compact_ini_last', p_compact_initials_last),
             ('given_last', p_given_last),
             ('last_initials', p_last_initials),
         ):
@@ -214,6 +231,11 @@ def split_authors(authors_str):
                 if kind == 'given_last_sfx':
                     last2 = (m2.group('base_last') + ' ' + m2.group('sfx')).strip()
                     given2 = m2.group('given').strip()
+                elif kind == 'compact_ini_last':
+                    last2 = m2.group('last').strip()
+                    # Expand compact initials 'R.S.J.' into 'R. S. J.'
+                    comp = m2.group('given_ini').strip()
+                    given2 = ' '.join([ch + '.' for ch in comp if ch.isalpha()])
                 else:
                     last2 = m2.group('last').strip()
                     given2 = m2.group('given').strip()
