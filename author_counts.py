@@ -38,6 +38,25 @@ def looks_like_org(name: str) -> bool:
     return False
 
 
+def canonicalize_org_key(name: str) -> str:
+    """Return a conservative canonical key for organizations without reformatting names.
+
+    - Trim, collapse internal whitespace
+    - Normalize obvious acronym dots (e.g., I.P.C.C. -> IPCC)
+    - Lowercase for the key to cluster case variants, but do not alter variants recorded
+    """
+    n = (name or '').strip().strip('.')
+    # Collapse multiple spaces
+    n = re.sub(r"\s+", " ", n)
+    # Remove dots within all-caps acronym tokens like I.P.C.C.
+    def undot_token(tok: str) -> str:
+        if len(tok) >= 3 and tok.replace('.', '').isupper() and all(ch.isalpha() or ch == '.' for ch in tok):
+            return tok.replace('.', '')
+        return tok
+    n = ' '.join(undot_token(t) for t in n.split(' '))
+    return n.lower()
+
+
 def _initials_from_tokens(tokens):
     initials = []
     last_added = None
@@ -117,7 +136,7 @@ def canonicalize_person(name: str) -> str | None:
     return f"{last_clean}, {ini}" if ini else last_clean
 
 
-def normalize_author(name: str) -> str | None:
+def normalize_author(name: str) -> tuple[str, str] | tuple[None, None]:
     if not isinstance(name, str):
         return None
     name = name.strip()
@@ -125,10 +144,13 @@ def normalize_author(name: str) -> str | None:
         return None
     # Remove trailing 'et al.'
     name = re.sub(r"\bet\.?\s*al\.?\b", "", name, flags=re.IGNORECASE).strip()
-    # Skip organizations (count only individuals)
+    # Handle organizations: return a conservative canonical key + original variant
     if looks_like_org(name):
-        return None
-    return canonicalize_person(name)
+        key = canonicalize_org_key(name)
+        return key, name
+    # Otherwise a person
+    person = canonicalize_person(name)
+    return (person, name) if person else (None, None)
 
 
 def main():
@@ -140,8 +162,9 @@ def main():
     inp = Path(args.input)
     data = json.loads(Path(inp).read_text(encoding='utf-8'))
 
-    author_map: dict[str, set] = defaultdict(set)
-    work_counts: dict[str, int] = defaultdict(int)
+    author_map: dict[str, set] = defaultdict(set)  # key -> set of variants
+    work_counts: dict[str, int] = defaultdict(int)  # key -> works count
+    canonical_label: dict[str, str] = {}  # key -> display label (for persons, canonical; for orgs, best variant)
 
     for rec in data:
         authors = rec.get('authors') or []
@@ -149,20 +172,29 @@ def main():
             continue
         seen_in_work = set()
         for a in authors:
-            key = normalize_author(a)
+            key, variant = normalize_author(a)
             if not key:
                 continue
-            author_map[key].add(a)
+            author_map[key].add(variant)
+            # For persons, the canonical label is their canonical person form (key already); for orgs, choose a stable variant
+            if key not in canonical_label:
+                # Heuristic: for org keys (lowercase strings), choose lexicographically smallest variant case-insensitive
+                # For persons, if variant looks like 'Last, F.' keep the canonical (key title-cased already by person canon)
+                if looks_like_org(variant):
+                    canonical_label[key] = sorted({variant}, key=lambda s: s.lower())[0]
+                else:
+                    canonical_label[key] = key
             seen_in_work.add(key)
         for k in seen_in_work:
             work_counts[k] += 1
 
     # Build sorted output
     out = []
-    for k in sorted(work_counts.keys(), key=lambda s: s.lower()):
+    for k in sorted(work_counts.keys(), key=lambda s: (canonical_label.get(k, k)).lower()):
         variants = sorted(author_map.get(k, []), key=lambda s: s.lower())
+        label = canonical_label.get(k, k)
         out.append({
-            'author': k,
+            'author': label,
             'works_count': work_counts[k],
             'variants': variants,
         })
@@ -173,4 +205,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-
