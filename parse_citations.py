@@ -308,35 +308,42 @@ def parse_reference_heuristic(full_reference):
     # DOI from raw string
     doi = extract_doi(full_reference)
 
-    # Year: prefer year in parentheses like (2020)
+    # Year: capture year even when parentheses include month/day, e.g., (2020, July 22)
     year = None
-    m_paren_year = re.search(r"\((\d{4})\)", full_reference)
+    year_span_end = None
+    m_paren_year = re.search(r"\(\s*(\d{4})(?:[^)]*)\)", full_reference)
     if m_paren_year:
         year = m_paren_year.group(1)
+        year_span_end = m_paren_year.end()
     else:
         m = YEAR_PATTERN.search(full_reference)
         if m:
             year = m.group(0)
+            year_span_end = m.end()
 
-    # Try to capture authors before the year
+    # Try to capture authors before the year (prefer using precise span when parentheses found)
     authors = []
-    if year:
-        m = re.match(rf"^(?P<authors>.+?)\s*[\(\[]?{year}[\)\]]?", full_reference)
-        if m:
-            authors_text = m.group('authors')
-            # Trim leading numerals/bullets
-            authors_text = re.sub(r"^\s*\d+\.?\s*", "", authors_text)
-            authors = split_authors(authors_text)
+    if year and year_span_end is not None:
+        # If parentheses captured, use text before opening paren; otherwise, before the year digits
+        if m_paren_year:
+            authors_text = full_reference[:m_paren_year.start()]
+        else:
+            authors_text = full_reference[:year_span_end - len(year)]
+        authors_text = re.sub(r"^\s*\d+\.?\s*", "", authors_text)
+        authors = split_authors(authors_text)
 
-    # Title: often between year and the next period.
+    # Title: often between year block and the next period. Handle (2020, July 22) patterns robustly.
     title = None
-    if year:
-        # After year close paren + period
-        m = re.search(rf"\b{year}\b\)?\.?\s*(?P<title>[^\.]+?)\.", full_reference)
+    if year and year_span_end is not None:
+        # Start looking after the closing parenthesis when available
+        tail = full_reference[year_span_end:]
+        # Remove leading punctuation and spaces e.g., "). ", ". ", ", " etc.
+        tail = re.sub(r"^[\s\)\.,;:-]+", " ", tail).strip()
+        m = re.match(r"(?P<title>[^\.]+)\.", tail)
         if m:
             title = m.group('title').strip()
     if not title:
-        # Fallback: take the first sentence after any author list chunk
+        # Fallback: take first sentence after authors/year heuristically
         parts = [p.strip() for p in re.split(r"\.\s+", full_reference) if p.strip()]
         if len(parts) > 1:
             title = parts[1]
