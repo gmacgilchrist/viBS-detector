@@ -31,45 +31,215 @@ YEAR_PATTERN = re.compile(r"\b(19|20)\d{2}\b")
 
 
 def split_authors(authors_str):
-    """Split an author string into a list of names.
-    Tries to preserve patterns like 'Last, F.' or 'Last, First M.' as single authors.
+    """Split an author string into canonicalized authors.
+
+    Logic:
+    - Decide human vs organization: if the string begins with a human pattern, parse as humans; otherwise, return a single organization.
+    - Humans: first author is 'Surname, Given/Initials'; subsequent authors may be 'Surname, Given/Initials' or 'Given/Initials Surname'.
+    - Persons emitted as 'Surname, F.' min; orgs kept as-is.
     """
     if not authors_str:
         return []
-    s = authors_str.strip()
-    # Remove trailing 'et al.'
-    s = re.sub(r"\bet\.?\s*al\.?\b", "", s, flags=re.IGNORECASE)
-    # Normalize connectors
-    s = re.sub(r"\s+(?:&|and)\s+", ", ", s, flags=re.IGNORECASE)
-    # First, if semicolons exist, treat them as definitive separators
-    if ";" in s:
-        raw = [p.strip().strip('.') for p in s.split(";") if p.strip()]
-        return [r for r in raw if r]
-    # Otherwise, tokenize by commas and group pairs where the second token looks like initials/names
-    tokens = [t.strip() for t in s.split(",")]
-    authors = []
-    i = 0
-    while i < len(tokens):
-        t = tokens[i]
-        nxt = tokens[i + 1] if i + 1 < len(tokens) else None
-        # A token looks like initials/name part if it is short or mostly initials (e.g., 'J.', 'J P', 'John P.')
-        def looks_like_name_tail(x):
-            if not x:
-                return False
-            x = x.strip()
-            # Allow combinations of capitalized words and initials with periods
-            return bool(re.match(r"^([A-Z][a-z\-']+|[A-Z]\.)+(?:\s+[A-Z][a-z\-']+|\s*[A-Z]\.)*$", x))
 
-        if nxt and looks_like_name_tail(nxt):
-            author = f"{t}, {nxt}".strip().strip('.')
-            authors.append(author)
-            i += 2
+    text = authors_str.strip()
+    text = re.sub(r"\bet\.?\s*al\.?\b", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s*(?:\band\b|&)\s*", ", ", text, flags=re.IGNORECASE)
+    # Normalize suffix commas: "Last, Jr., R." -> "Last Jr., R."
+    text = re.sub(r"\b([A-Z][A-Za-z'\-]+)\s*,\s*(Jr\.?|Sr\.?|II|III|IV)\s*,", r"\1 \2,", text)
+
+    ORG_KEYWORDS = (
+        'team', 'working group', 'workgroup', 'committee', 'commission', 'council', 'consortium',
+        'agency', 'administration', 'department', 'ministry', 'office', 'organization', 'organisation',
+        'society', 'association', 'academy', 'laboratory', 'laboratoire', 'institute', 'instituto', 'centre', 'center',
+        'university', 'college', 'school', 'press', 'foundation', 'brief',
+        'panel', 'report', 'task force', 'working party', 'assessment report', 'special report',
+        'secretariat', 'programme', 'program', 'division', 'task group', 'project', 'initiative'
+    )
+
+    def is_org_name(x: str) -> bool:
+        if not x:
+            return False
+        t = x.strip().strip('.').strip()
+        if not t:
+            return False
+        if t.isupper() and len(t) >= 2:
+            return True
+        if re.fullmatch(r"[A-Z0-9\-]{2,}", t):
+            return True
+        tl = t.lower()
+        if any(k in tl for k in ORG_KEYWORDS):
+            return True
+        if t in {"NASA", "EPA", "NOAA", "IPCC", "UN", "WHO", "FAO", "OECD", "AR5", "AR6"}:
+            return True
+        return False
+
+    def is_org_phrase(x: str) -> bool:
+        t = x.strip()
+        if is_org_name(t):
+            return True
+        tl = t.lower()
+        if re.search(r"\bworking\s+group\b", tl) and re.search(r"\b[A-Z]{2,}\b", t):
+            return True
+        if re.search(r"\b(task\s+force|assessment\s+report|special\s+report)\b", tl) and re.search(r"\b[A-Z]{2,}\b", t):
+            return True
+        return False
+
+    def initials_from_given(g: str) -> str:
+        parts = [p for p in re.split(r"\s+", g.strip()) if p]
+        ini = []
+        for p in parts:
+            sub = p.split('-')
+            ini.append("-".join([f"{q[0].upper()}." for q in sub if q]))
+        return " ".join(ini)
+
+    # Regex building blocks
+    NAME_TOKEN = r"[A-Z][A-Za-z'\-]+"
+    SUFFIX = r"(?:Jr\.?|Sr\.?|II|III|IV)"
+    PARTICLE = r"(?:de|del|de la|van|von|der|den|da|dos|di|la|le|du|st\.?|san|santa)"
+    LAST_MULTI = rf"(?:{NAME_TOKEN}|{PARTICLE})(?:\s+(?:{NAME_TOKEN}|{PARTICLE}))*"
+    LAST_MULTI_SFX = rf"{LAST_MULTI}(?:\s+{SUFFIX})?"
+    GIVEN_WORD = r"(?:[A-Z][a-z']+(?:-[A-Z][a-z']+)*|[A-Z]\.?)"
+    GIVEN_MULTI = rf"{GIVEN_WORD}(?:\s+{GIVEN_WORD})*"
+    GIVEN_INITIALS = r"(?:[A-Z]\.)+(?:\s*[A-Z]\.)*"
+
+    re_first_last_given = re.compile(rf"^(?P<last>{LAST_MULTI_SFX})\s*,\s*(?P<given>{GIVEN_MULTI})")
+    re_first_given_last_sfx = re.compile(rf"^(?P<given>{GIVEN_MULTI})\s+(?P<base_last>{LAST_MULTI})\s+(?P<sfx>{SUFFIX})\b")
+    re_first_given_last = re.compile(rf"^(?P<given>{GIVEN_MULTI})\s+(?P<last>{LAST_MULTI_SFX})")
+    re_first_last_initials = re.compile(rf"^(?P<last>{LAST_MULTI_SFX})\s+(?P<given>{GIVEN_INITIALS})")
+
+    def plausible_last(seg: str) -> bool:
+        s = seg.strip()
+        if not s:
+            return False
+        tokens = s.split()
+        # Allow if any particle (lowercase) is present, or only one token, or ends with suffix
+        if len(tokens) == 1:
+            return True
+        if re.search(rf"\b{PARTICLE}\b", s):
+            return True
+        if re.search(rf"\b{SUFFIX}$", s):
+            return True
+        # Otherwise, multiple Titlecase tokens likely 'Given Last' misread; treat as implausible
+        return False
+
+    # Decide human vs org based on the start of the string
+    human_mode = False
+    pos = 0
+    m = re_first_last_given.search(text)
+    if m and plausible_last(m.group('last')) and not re.fullmatch(r"(?i)(panel|report|brief)", m.group('last').strip()):
+        human_mode = True
+        last = m.group('last').strip()
+        given = m.group('given').strip()
+        ini = initials_from_given(re.sub(r"\.+", ".", given))
+        if last and ini:
+            first_formatted = f"{last}, {ini}"
         else:
-            if t:
-                authors.append(t.strip().strip('.'))
-            i += 1
-    # Remove empties
-    return [a for a in authors if a]
+            first_formatted = None
+        pos = m.end()
+    else:
+        m = re_first_given_last_sfx.search(text)
+        if m:
+            last = (m.group('base_last') + ' ' + m.group('sfx')).strip()
+            if not is_org_phrase(last):
+                human_mode = True
+                given = m.group('given').strip()
+                ini = initials_from_given(re.sub(r"\.+", ".", given))
+                first_formatted = f"{last}, {ini}"
+                pos = m.end()
+            else:
+                first_formatted = None
+        else:
+            m = re_first_given_last.search(text)
+            if m and plausible_last(m.group('last')) and not is_org_phrase(m.group('last')):
+                last = m.group('last').strip()
+                if not is_org_phrase(last):
+                    human_mode = True
+                    given = m.group('given').strip()
+                    ini = initials_from_given(re.sub(r"\.+", ".", given))
+                    first_formatted = f"{last}, {ini}"
+                    pos = m.end()
+                else:
+                    first_formatted = None
+            else:
+                # As a final exception, allow 'Last Initials' at start (e.g., 'Smith J.')
+                m = re_first_last_initials.search(text)
+                if m and plausible_last(m.group('last')) and not is_org_phrase(m.group('last')):
+                    human_mode = True
+                    last = m.group('last').strip()
+                    given = m.group('given').strip()
+                    authors_out = [f"{last}, {given.replace(' ', '')}"]
+                    first_formatted = authors_out[0]
+                    pos = m.end()
+                else:
+                    first_formatted = None
+
+    if not human_mode:
+        return [text] if text else []
+
+    authors_out: list[str] = []
+    if first_formatted:
+        authors_out.append(first_formatted)
+
+    # Prepare remainder and parse subsequent authors
+    remainder = text[pos:]
+    # Scan by consuming delimiters + author patterns
+    p_last_given = re.compile(rf"^(?P<last>{LAST_MULTI_SFX})\s*,\s*(?P<given>{GIVEN_MULTI})")
+    p_last_initials = re.compile(rf"^(?P<last>{LAST_MULTI_SFX})\s+(?P<given>{GIVEN_INITIALS})")
+    p_given_last_sfx = re.compile(rf"^(?P<given>{GIVEN_MULTI})\s+(?P<base_last>{LAST_MULTI})\s+(?P<sfx>{SUFFIX})\b")
+    p_given_last = re.compile(rf"^(?P<given>{GIVEN_MULTI})\s+(?P<last>{LAST_MULTI_SFX})")
+
+    while True:
+        if not remainder.strip():
+            break
+        # consume delimiters (spaces, commas, semicolons)
+        m_delim = re.match(r"^[\s,;]+", remainder)
+        if m_delim:
+            remainder = remainder[m_delim.end():]
+        # try patterns in order
+        matched = False
+        for kind, pat in (
+            ('last_given', p_last_given),
+            ('given_last_sfx', p_given_last_sfx),
+            ('given_last', p_given_last),
+            ('last_initials', p_last_initials),
+        ):
+            m2 = pat.search(remainder)
+            if m2:
+                seg = remainder[m2.start():m2.end()]
+                # If the matched segment reads like an organization phrase, stop parsing further humans
+                if is_org_phrase(seg):
+                    matched = True
+                    remainder = remainder[m2.end():]
+                    break
+                if kind == 'given_last_sfx':
+                    last2 = (m2.group('base_last') + ' ' + m2.group('sfx')).strip()
+                    given2 = m2.group('given').strip()
+                else:
+                    last2 = m2.group('last').strip()
+                    given2 = m2.group('given').strip()
+                # Avoid organization-like last names
+                if re.fullmatch(r"(?i)(panel|report|committee|commission|council|organization|organisation|working|group|task|force|secretariat|programme|program|ministry|department|office|division|brief)", last2):
+                    # treat as end of human parsing
+                    remainder = remainder[m2.end():]
+                    matched = True
+                    break
+                ini2 = initials_from_given(re.sub(r"\.+", ".", given2))
+                if ini2:
+                    authors_out.append(f"{last2}, {ini2}")
+                remainder = remainder[m2.end():]
+                matched = True
+                break
+        if not matched:
+            break
+
+    # Deduplicate preserving order
+    seen = set()
+    final = []
+    for a in authors_out:
+        if a and a not in seen:
+            seen.add(a)
+            final.append(a)
+    return final
 
 
 def parse_reference_heuristic(full_reference):
@@ -168,12 +338,25 @@ def fields_from_crossref(metadata):
         return {}
     # Authors
     authors = []
+    def given_to_initials(g: str) -> str:
+        parts = [p for p in re.split(r"\s+", g.strip()) if p]
+        ini = []
+        for p in parts:
+            sub = p.split('-')
+            ini.append("-".join([f"{q[0].upper()}." for q in sub if q]))
+        return " ".join(ini)
     for a in metadata.get('author', []) or []:
-        given = a.get('given') or ''
-        family = a.get('family') or ''
-        name = (family + (', ' + given if given else '')).strip(', ')
-        if name:
-            authors.append(name)
+        family = (a.get('family') or '').strip()
+        given = (a.get('given') or '').strip()
+        org_name = (a.get('name') or '').strip()
+        if family:
+            initials = given_to_initials(given) if given else ''
+            if initials:
+                authors.append(f"{family}, {initials}")
+            else:
+                authors.append(family)
+        elif org_name:
+            authors.append(org_name)
     # Year
     year = None
     for key in ['published-print', 'published-online', 'issued']:
