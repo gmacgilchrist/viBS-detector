@@ -53,7 +53,8 @@ def split_authors(authors_str):
         'society', 'association', 'academy', 'laboratory', 'laboratoire', 'institute', 'instituto', 'centre', 'center',
         'university', 'college', 'school', 'press', 'foundation', 'brief',
         'panel', 'report', 'task force', 'working party', 'assessment report', 'special report',
-        'secretariat', 'programme', 'program', 'division', 'task group', 'project', 'initiative'
+        'secretariat', 'programme', 'program', 'division', 'task group', 'project', 'initiative',
+        'authority', 'attribution', 'bureau', 'resource', 'resources'
     )
 
     def is_org_name(x: str) -> bool:
@@ -94,12 +95,13 @@ def split_authors(authors_str):
                 hg = hg.strip()
                 if not hg:
                     continue
-                if '.' in hg:
+                if hg.isupper() and len(hg) > 1:
+                    hy_out.append(' '.join([ch.upper() + '.' for ch in hg if ch.isalpha()]))
+                elif '.' in hg:
                     letters = [ch for ch in hg if ch.isalpha()]
                     if letters:
-                        hy_out.append(' '.join([f"{ch.upper()}." for ch in letters]))
+                        hy_out.append(' '.join([ch.upper() + '.' for ch in letters]))
                     else:
-                        # fallback to first char if no letters found
                         hy_out.append(hg[0].upper() + '.')
                 else:
                     hy_out.append(hg[0].upper() + '.')
@@ -112,14 +114,18 @@ def split_authors(authors_str):
     PARTICLE = r"(?:de|del|de la|van|von|der|den|da|dos|di|la|le|du|st\.?|san|santa)"
     LAST_MULTI = rf"(?:{NAME_TOKEN}|{PARTICLE})(?:\s+(?:{NAME_TOKEN}|{PARTICLE}))*"
     LAST_MULTI_SFX = rf"{LAST_MULTI}(?:\s+{SUFFIX})?"
-    GIVEN_CHUNK = r"(?:[A-Z][a-z']+(?:-[A-Z][a-z']+)*|(?:[A-Z]\.)){1,}"
+    # Accept capitalized words, dotted initials, or compact undotted initial clusters (e.g., RSJ)
+    GIVEN_CHUNK = r"(?:[A-Z][a-z']+(?:-[A-Z][a-z']+)*|(?:[A-Z]\.)+|[A-Z]{2,}|[A-Z]\b)"
     GIVEN_MULTI = rf"{GIVEN_CHUNK}(?:\s+{GIVEN_CHUNK})*"
     GIVEN_INITIALS = r"(?:[A-Z]\.)+(?:\s*[A-Z]\.)*"
+    GIVEN_INITIALS_COMPACT = r"[A-Z]{2,6}"
 
     re_first_last_given = re.compile(rf"^(?P<last>{LAST_MULTI_SFX})\s*,\s*(?P<given>{GIVEN_MULTI})")
     re_first_given_last_sfx = re.compile(rf"^(?P<given>{GIVEN_MULTI})\s+(?P<base_last>{LAST_MULTI})\s+(?P<sfx>{SUFFIX})\b")
     re_first_given_last = re.compile(rf"^(?P<given>{GIVEN_MULTI})\s+(?P<last>{LAST_MULTI_SFX})")
     re_first_last_initials = re.compile(rf"^(?P<last>{LAST_MULTI_SFX})\s+(?P<given>{GIVEN_INITIALS})")
+    re_first_last_compact_initials = re.compile(rf"^(?P<last>{LAST_MULTI_SFX})\s+(?P<given>{GIVEN_INITIALS_COMPACT})\b")
+    re_first_compact_initials_last = re.compile(rf"^(?P<given>{GIVEN_INITIALS_COMPACT})\s+(?P<last>{LAST_MULTI_SFX})\b")
 
     def plausible_last(seg: str) -> bool:
         s = seg.strip()
@@ -140,7 +146,7 @@ def split_authors(authors_str):
     human_mode = False
     pos = 0
     m = re_first_last_given.search(text)
-    if m and plausible_last(m.group('last')) and not re.fullmatch(r"(?i)(panel|report|brief)", m.group('last').strip()):
+    if m and plausible_last(m.group('last')) and not re.fullmatch(r"(?i)(panel|report|brief|authority|attribution|bureau|resources?)", m.group('last').strip()):
         human_mode = True
         last = m.group('last').strip()
         given = m.group('given').strip()
@@ -175,14 +181,18 @@ def split_authors(authors_str):
                 else:
                     first_formatted = None
             else:
-                # As a final exception, allow 'Last Initials' at start (e.g., 'Smith J.')
+                # As a final exception, allow 'Last Initials' (dotted or compact) or 'CompactInitials Last'
                 m = re_first_last_initials.search(text)
+                if not m:
+                    m = re_first_last_compact_initials.search(text)
+                if not m:
+                    m = re_first_compact_initials_last.search(text)
                 if m and plausible_last(m.group('last')) and not is_org_phrase(m.group('last')):
                     human_mode = True
                     last = m.group('last').strip()
-                    given = m.group('given').strip()
-                    authors_out = [f"{last}, {given.replace(' ', '')}"]
-                    first_formatted = authors_out[0]
+                    given = (m.group('given') or '').strip()
+                    ini = initials_from_given(given)
+                    first_formatted = f"{last}, {ini}" if ini else last
                     pos = m.end()
                 else:
                     first_formatted = None
@@ -199,10 +209,11 @@ def split_authors(authors_str):
     # Scan by consuming delimiters + author patterns
     p_last_given = re.compile(rf"^(?P<last>{LAST_MULTI_SFX})\s*,\s*(?P<given>{GIVEN_MULTI})")
     p_last_initials = re.compile(rf"^(?P<last>{LAST_MULTI_SFX})\s+(?P<given>{GIVEN_INITIALS})")
+    p_last_compact_initials = re.compile(rf"^(?P<last>{LAST_MULTI_SFX})\s+(?P<given>{GIVEN_INITIALS_COMPACT})\b")
     p_given_last_sfx = re.compile(rf"^(?P<given>{GIVEN_MULTI})\s+(?P<base_last>{LAST_MULTI})\s+(?P<sfx>{SUFFIX})\b")
     p_given_last = re.compile(rf"^(?P<given>{GIVEN_MULTI})\s+(?P<last>{LAST_MULTI_SFX})")
-    # Compact initials first (e.g., R.S.J. Tol)
-    p_compact_initials_last = re.compile(rf"^(?P<given_ini>(?:[A-Z]\.){{1,}})\s+(?P<last>{LAST_MULTI_SFX})")
+    # Compact initials first (e.g., R.S.J. Tol or RSJ Tol)
+    p_compact_initials_last = re.compile(rf"^(?P<given>(?:[A-Z]\.)+|{GIVEN_INITIALS_COMPACT})\s+(?P<last>{LAST_MULTI_SFX})")
 
     while True:
         if not remainder.strip():
@@ -214,11 +225,13 @@ def split_authors(authors_str):
         # try patterns in order
         matched = False
         for kind, pat in (
-            ('last_given', p_last_given),
-            ('given_last_sfx', p_given_last_sfx),
+            # Prefer forms that start with initials (compact/dotted) before 'Last, Given' to avoid misreading
             ('compact_ini_last', p_compact_initials_last),
+            ('given_last_sfx', p_given_last_sfx),
             ('given_last', p_given_last),
             ('last_initials', p_last_initials),
+            ('last_compact_initials', p_last_compact_initials),
+            ('last_given', p_last_given),
         ):
             m2 = pat.search(remainder)
             if m2:
@@ -233,8 +246,8 @@ def split_authors(authors_str):
                     given2 = m2.group('given').strip()
                 elif kind == 'compact_ini_last':
                     last2 = m2.group('last').strip()
-                    # Expand compact initials 'R.S.J.' into 'R. S. J.'
-                    comp = m2.group('given_ini').strip()
+                    # Expand compact initials 'R.S.J.' or 'RSJ' into 'R. S. J.'
+                    comp = m2.group('given').strip()
                     given2 = ' '.join([ch + '.' for ch in comp if ch.isalpha()])
                 else:
                     last2 = m2.group('last').strip()
